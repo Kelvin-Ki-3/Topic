@@ -1,0 +1,637 @@
+{
+  "name": "Gym Auto Post — Telegram (Fixed)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "0 12 * * *"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "0 17 * * *"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "0 20 * * *"
+            }
+          ]
+        }
+      },
+      "id": "55e515c0-577b-4872-8043-c3202c909276",
+      "name": "Daily Post Schedule",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const categories = [\n  { category: 'gym_marketing', label: 'Gym Marketing Post', emoji: '💪' },\n  { category: 'workout', label: 'Workout Tutorial', emoji: '🏋️' },\n  { category: 'nutrition', label: 'Nutrition Knowledge', emoji: '🥗' },\n  { category: 'gym_knowledge', label: 'Gym Knowledge & Tips', emoji: '📚' }\n];\nconst chosen = categories[Math.floor(Math.random() * categories.length)];\nconst postId = 'post_' + Date.now();\nreturn [{ json: { ...chosen, postId, timestamp: new Date().toISOString() } }];"
+      },
+      "id": "529f6c30-3a99-4c11-80ce-5dc0ddb0eda5",
+      "name": "Pick Random Category",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Content category: {{ $json.label }} {{ $json.emoji }}\nPost ID: {{ $json.postId }}\n\nCreate engaging social media content:\n\n1. MYANMAR CAPTION: 2-3 sentences, motivational and informative in Myanmar language\n2. ENGLISH CAPTION: 2-3 sentences English translation/adaptation\n3. HASHTAGS: 5-8 relevant hashtags (mix Myanmar and English)\n4. IMAGE_PROMPT: Professional fitness photography description, category-specific:\n   - gym_marketing: Modern gym interior, happy members, equipment showcase\n   - workout: Person performing specific exercise with perfect form\n   - nutrition: Healthy meal prep, colorful nutritious food\n   - gym_knowledge: Training tips infographic style visual\n   Bright energetic lighting, NO text in image.\n\nRespond ONLY in this exact JSON format:\n{\n  \"myanmar_caption\": \"မြန်မာ caption\",\n  \"english_caption\": \"English caption\",\n  \"hashtags\": \"#tag1 #tag2 #tag3\",\n  \"image_prompt\": \"detailed prompt\",\n  \"category\": \"{{ $json.category }}\",\n  \"postId\": \"{{ $json.postId }}\"\n}",
+        "options": {}
+      },
+      "id": "8606c786-aa9c-4041-a417-908c909e1187",
+      "name": "Generate Gym Content",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        688,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-2.5-flash-lite",
+        "options": {}
+      },
+      "id": "b79b02b8-c964-45e0-9545-61dcaaf5c8b3",
+      "name": "Gemini 2.5 Flash",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        768,
+        624
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "AurQTCP1k02LABkc",
+          "name": "Mg Moe"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const rawOutput = $input.first().json.output;\nlet parsed;\ntry {\n  const cleaned = rawOutput.replace(/```json\\n?/g, '').replace(/```\\n?/g, '').trim();\n  parsed = JSON.parse(cleaned);\n} catch(e) {\n  parsed = {\n    myanmar_caption: 'ကျန်းမာသော လူနေမှုဘဝ',\n    english_caption: 'Stay fit and healthy',\n    hashtags: '#gym #fitness #myanmar',\n    image_prompt: 'A person working out in a modern gym, fitness photography',\n    category: 'workout',\n    postId: 'post_fallback'\n  };\n}\nconst fullCaption = parsed.myanmar_caption + '\\n\\n' + parsed.english_caption + '\\n\\n' + parsed.hashtags;\nreturn [{ json: { ...parsed, fullCaption } }];"
+      },
+      "id": "c61279af-9ebb-4618-9495-827bde038705",
+      "name": "Parse Content JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://customtexttoimage.riddler9999.workers.dev/generate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"prompt\": $json.image_prompt } }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
+        }
+      },
+      "id": "fe6e6000-daaf-4ec9-8198-f2e4d666843e",
+      "name": "Generate Image via Custom API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        1264,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const base64Data = $input.first().json.result?.image;\nif (!base64Data) throw new Error('No image data returned from custom image API');\nconst c = $('Parse Content JSON').first().json;\nreturn [{ json: { caption: c.fullCaption, postId: c.postId, category: c.category, base64Image: base64Data, imageGenerated: true } }];"
+      },
+      "id": "8682dc6b-5e6d-4906-b852-15ec2afc18ec",
+      "name": "Prepare Image Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1488,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "6914282669",
+        "binaryData": true,
+        "binaryPropertyName": "imageData",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "✅ Approve & Post",
+                    "additionalFields": {
+                      "callback_data": "=approve_{{ $json.postId }}"
+                    }
+                  },
+                  {
+                    "text": "❌ Reject",
+                    "additionalFields": {
+                      "callback_data": "=reject_{{ $json.postId }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "caption": "=🔔 New Post Awaiting Approval\n\n📁 Category: {{ $json.category }}\n🆔 Post ID: {{ $json.postId }}\n\nCaption Preview:\n{{ $json.caption }}\n\nTap ✅ Approve or ❌ Reject.",
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "e4c0d7c9-8274-42e8-a93d-36dd78bab7cb",
+      "name": "Send Approval Request",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2160,
+        400
+      ],
+      "webhookId": "39a81390-fee7-4cf7-a8a8-af3c3e369211",
+      "credentials": {
+        "telegramApi": {
+          "id": "aS9WODGr5P2PRn5P",
+          "name": "telechannelposterbot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $('Prepare Image Data').first().json;\nreturn [{\n  json: { caption: item.caption, postId: item.postId, category: item.category, base64Image: item.base64Image },\n  binary: { imageData: { data: item.base64Image, mimeType: 'image/png', fileName: 'gym_post_' + item.postId + '.png' } }\n}];"
+      },
+      "id": "6368fd3c-fa0b-4605-8633-c9dbd4634964",
+      "name": "To Binary For Approval",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1936,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "26b904a3-8cc1-434d-b438-d638e997a01a",
+      "name": "Telegram Callback Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        832
+      ],
+      "webhookId": "8d2b6aab-24bd-45d7-9d8d-8b0199e3d682",
+      "credentials": {
+        "telegramApi": {
+          "id": "aS9WODGr5P2PRn5P",
+          "name": "telechannelposterbot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cbData = $json.callback_query?.data ?? '';\nconst fromId = String($json.callback_query?.from?.id ?? '');\nconst chatId = String($json.callback_query?.message?.chat?.id ?? '');\nconst messageId = $json.callback_query?.message?.message_id;\nconst postId = cbData.replace(/^(approve|reject)_/, '');\nreturn [{ json: { callback_data: cbData, postId, fromId, chatId, messageId, isApproval: cbData.startsWith('approve_'), isRejection: cbData.startsWith('reject_') } }];"
+      },
+      "id": "97ed9281-86a4-422e-ae84-710407a7aa8e",
+      "name": "Extract Callback Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.fromId }}",
+              "operator": {
+                "operation": "equals",
+                "type": "string"
+              },
+              "rightValue": "6914282669"
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "0a8e79c3-8f83-4076-a26a-cb2dcc8f5b00",
+      "name": "Is Admin?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        688,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "leftValue": "={{ $json.isApproval }}",
+              "operator": {
+                "operation": "true",
+                "type": "boolean"
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 1
+          }
+        },
+        "options": {}
+      },
+      "id": "bd9c356e-624f-4408-a738-10ffc11b8e06",
+      "name": "Approve or Reject?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1360,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendPhoto",
+        "chatId": "@kfitnesscenter888",
+        "binaryData": true,
+        "binaryPropertyName": "imageData",
+        "additionalFields": {
+          "caption": "={{ $json.caption }}",
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "0826dbf0-c7d4-4c9f-92a3-da4790d4cc6d",
+      "name": "Post to Channel",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1584,
+        736
+      ],
+      "webhookId": "1977089d-1a9a-46bc-a5bc-36c52c672d52",
+      "credentials": {
+        "telegramApi": {
+          "id": "aS9WODGr5P2PRn5P",
+          "name": "telechannelposterbot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "6914282669",
+        "text": "=✅ Post published to @kfitnesscenter888!\n\nCategory: {{ $(\"Read from Static Data\").item.json.category }}\nPost ID: {{ $(\"Read from Static Data\").item.json.postId }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "bb8d6bbe-47e4-451a-91cc-60ae70f8e530",
+      "name": "Notify Published",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2032,
+        736
+      ],
+      "webhookId": "db590029-da44-431a-a2c6-08452062f1a5",
+      "credentials": {
+        "telegramApi": {
+          "id": "aS9WODGr5P2PRn5P",
+          "name": "telechannelposterbot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "6914282669",
+        "text": "❌ Post rejected. No content published.",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "61edad15-e633-4bb9-9368-dfe030680bcf",
+      "name": "Notify Rejected",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1808,
+        928
+      ],
+      "webhookId": "e12efa86-afc0-4618-aabb-a2bbdc84a6ce",
+      "credentials": {
+        "telegramApi": {
+          "id": "aS9WODGr5P2PRn5P",
+          "name": "telechannelposterbot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\nconst store = $getWorkflowStaticData('global');\nif (!store.pendingPosts) store.pendingPosts = {};\nstore.pendingPosts[item.postId] = {\n  caption: item.caption,\n  category: item.category,\n  base64Image: item.base64Image\n};\nreturn [{ json: item }];"
+      },
+      "id": "511a0126-caab-4974-a0c9-bc3c9ee2fa1b",
+      "name": "Save to Static Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1712,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const postId = $json.postId;\nconst store = $getWorkflowStaticData('global');\nconst record = store.pendingPosts?.[postId];\nif (!record) throw new Error('Post not found in static data: ' + postId);\nconst cbData = $json;\nreturn [{\n  json: {\n    caption: record.caption,\n    postId: postId,\n    category: record.category,\n    callback_data: cbData.callback_data,\n    isApproval: cbData.isApproval\n  },\n  binary: {\n    imageData: {\n      data: record.base64Image,\n      mimeType: 'image/png',\n      fileName: 'gym_post_' + postId + '.png'\n    }\n  }\n}];"
+      },
+      "id": "c491462b-6b9f-4e74-bbce-ed52ec0b25dc",
+      "name": "Read from Static Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        912,
+        832
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const postId = $('Read from Static Data').first().json.postId;\nconst store = $getWorkflowStaticData('global');\nif (store.pendingPosts) delete store.pendingPosts[postId];\nreturn [{ json: { postId, status: 'published' } }];"
+      },
+      "id": "d063ad35-3b40-4009-bc2d-255a953b84ea",
+      "name": "Mark as Published",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1808,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const postId = $('Read from Static Data').first().json.postId;\nconst store = $getWorkflowStaticData('global');\nif (store.pendingPosts) delete store.pendingPosts[postId];\nreturn [{ json: { postId, status: 'rejected' } }];"
+      },
+      "id": "5c9606e0-f033-4786-8665-293713eda53a",
+      "name": "Mark as Rejected",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1584,
+        928
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Daily Post Schedule": {
+      "main": [
+        [
+          {
+            "node": "Pick Random Category",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Random Category": {
+      "main": [
+        [
+          {
+            "node": "Generate Gym Content",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Gym Content": {
+      "main": [
+        [
+          {
+            "node": "Parse Content JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini 2.5 Flash": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Generate Gym Content",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Content JSON": {
+      "main": [
+        [
+          {
+            "node": "Generate Image via Custom API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Image via Custom API": {
+      "main": [
+        [
+          {
+            "node": "Prepare Image Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "To Binary For Approval": {
+      "main": [
+        [
+          {
+            "node": "Send Approval Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Callback Trigger": {
+      "main": [
+        [
+          {
+            "node": "Extract Callback Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Callback Data": {
+      "main": [
+        [
+          {
+            "node": "Is Admin?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approve or Reject?": {
+      "main": [
+        [
+          {
+            "node": "Post to Channel",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mark as Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Image Data": {
+      "main": [
+        [
+          {
+            "node": "Save to Static Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to Static Data": {
+      "main": [
+        [
+          {
+            "node": "To Binary For Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Admin?": {
+      "main": [
+        [
+          {
+            "node": "Read from Static Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read from Static Data": {
+      "main": [
+        [
+          {
+            "node": "Approve or Reject?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to Channel": {
+      "main": [
+        [
+          {
+            "node": "Mark as Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as Published": {
+      "main": [
+        [
+          {
+            "node": "Notify Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark as Rejected": {
+      "main": [
+        [
+          {
+            "node": "Notify Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "553a1f7e-b7fa-4897-81f4-432003879ee3",
+  "meta": {
+    "aiBuilderAssisted": true,
+    "builderVariant": "mcp",
+    "instanceId": "689f7c4016bdc0aaa07aba3f6234a5219057c98f2f09c63388e0d59c656270cb"
+  },
+  "id": "r0HSIZqH6zwjEYY8",
+  "tags": []
+}
